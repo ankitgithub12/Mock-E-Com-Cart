@@ -2,15 +2,17 @@ const express = require('express');
 const cors = require('cors');
 const sqlite3 = require('sqlite3').verbose();
 const { v4: uuidv4 } = require('uuid');
+const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enhanced CORS configuration
+// Enhanced CORS for production - allow all origins
 app.use(cors({
-  origin: 'http://localhost:3000',
+  origin: true, // Allow all origins in production
   credentials: true
 }));
+
 app.use(express.json());
 
 // Initialize SQLite Database
@@ -86,51 +88,6 @@ db.serialize(() => {
       category: 'Accessories',
       rating: 4.9,
       featured: 1
-    },
-    { 
-      name: 'Precision Wireless Mouse', 
-      price: 4979,
-      original_price: 6639,
-      description: 'Ergonomic wireless mouse with 16000 DPI and 6 programmable buttons',
-      category: 'Accessories',
-      rating: 4.5,
-      featured: 0
-    },
-    { 
-      name: 'Armor Phone Case', 
-      price: 2904,
-      original_price: 4149,
-      description: 'Military-grade protection with MagSafe compatibility and anti-yellowing coating',
-      category: 'Accessories',
-      rating: 4.3,
-      featured: 0
-    },
-    { 
-      name: 'PowerCore Portable Charger', 
-      price: 6639,
-      original_price: 8299,
-      description: '20000mAh power bank with 45W PD fast charging and digital display',
-      category: 'Electronics',
-      rating: 4.6,
-      featured: 0
-    },
-    { 
-      name: 'Crystal 4K Webcam', 
-      price: 10789,
-      original_price: 13279,
-      description: '4K UHD webcam with HDR, auto-focus, and built-in privacy shutter',
-      category: 'Electronics',
-      rating: 4.7,
-      featured: 1
-    },
-    { 
-      name: 'Zen Bluetooth Speaker', 
-      price: 12449,
-      original_price: 16599,
-      description: '360° immersive sound with IPX7 waterproof rating and 24hr battery',
-      category: 'Audio',
-      rating: 4.8,
-      featured: 0
     }
   ];
 
@@ -141,9 +98,7 @@ db.serialize(() => {
   stmt.finalize();
 });
 
-// Enhanced Routes with better error handling
-
-// GET /api/products - Get all products with optional featured filter
+// API Routes (keep your existing routes, just updating CORS)
 app.get('/api/products', (req, res) => {
   const { featured } = req.query;
   let query = "SELECT * FROM products";
@@ -164,7 +119,6 @@ app.get('/api/products', (req, res) => {
   });
 });
 
-// POST /api/cart - Add item to cart
 app.post('/api/cart', (req, res) => {
   const { productId, quantity = 1 } = req.body;
   
@@ -172,7 +126,6 @@ app.post('/api/cart', (req, res) => {
     return res.status(400).json({ error: 'Product ID is required' });
   }
 
-  // Check if product exists
   db.get("SELECT * FROM products WHERE id = ?", [productId], (err, product) => {
     if (err) {
       return res.status(500).json({ error: 'Database error' });
@@ -181,14 +134,12 @@ app.post('/api/cart', (req, res) => {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    // Check if item already in cart
     db.get("SELECT * FROM cart WHERE productId = ?", [productId], (err, existingItem) => {
       if (err) {
         return res.status(500).json({ error: 'Database error' });
       }
 
       if (existingItem) {
-        // Update quantity
         const newQuantity = existingItem.quantity + quantity;
         db.run("UPDATE cart SET quantity = ? WHERE productId = ?", [newQuantity, productId], function(err) {
           if (err) {
@@ -201,7 +152,6 @@ app.post('/api/cart', (req, res) => {
           });
         });
       } else {
-        // Add new item
         const cartItemId = uuidv4();
         db.run("INSERT INTO cart (id, productId, quantity) VALUES (?, ?, ?)", 
           [cartItemId, productId, quantity], function(err) {
@@ -219,7 +169,6 @@ app.post('/api/cart', (req, res) => {
   });
 });
 
-// DELETE /api/cart/:id - Remove item from cart
 app.delete('/api/cart/:id', (req, res) => {
   const { id } = req.params;
 
@@ -234,7 +183,6 @@ app.delete('/api/cart/:id', (req, res) => {
   });
 });
 
-// GET /api/cart - Get cart with enhanced total calculation
 app.get('/api/cart', (req, res) => {
   db.all(`
     SELECT 
@@ -255,7 +203,6 @@ app.get('/api/cart', (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch cart' });
     }
 
-    // Calculate totals
     const total = rows.reduce((sum, item) => sum + parseFloat(item.itemTotal), 0);
     const originalTotal = rows.reduce((sum, item) => sum + parseFloat(item.originalItemTotal), 0);
     const savings = originalTotal - total;
@@ -271,7 +218,6 @@ app.get('/api/cart', (req, res) => {
   });
 });
 
-// POST /api/checkout - Enhanced mock checkout
 app.post('/api/checkout', (req, res) => {
   const { customerInfo } = req.body;
 
@@ -279,7 +225,6 @@ app.post('/api/checkout', (req, res) => {
     return res.status(400).json({ error: 'Name and email are required' });
   }
 
-  // Get current cart with enhanced data
   db.all(`
     SELECT 
       c.id,
@@ -304,7 +249,6 @@ app.post('/api/checkout', (req, res) => {
     const originalTotal = cartItems.reduce((sum, item) => sum + parseFloat(item.quantity * (item.original_price || item.price)), 0);
     const orderId = `VIBE-${Date.now()}`;
 
-    // Create enhanced receipt
     const receipt = {
       orderId,
       customerInfo,
@@ -316,12 +260,11 @@ app.post('/api/checkout', (req, res) => {
       status: 'confirmed',
       shipping: {
         method: 'Standard Shipping',
-        cost: 0, // Free shipping for demo
+        cost: 0,
         estimatedDelivery: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
       }
     };
 
-    // Clear cart after successful checkout
     db.run("DELETE FROM cart", (err) => {
       if (err) {
         console.error('Error clearing cart:', err);
@@ -336,25 +279,29 @@ app.post('/api/checkout', (req, res) => {
 app.get('/api/health', (req, res) => {
   res.json({ 
     status: 'OK', 
-    message: 'Vibe Commerce API is running',
-    timestamp: new Date().toISOString()
+    message: 'Vibe Commerce API is running on Render',
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development'
   });
 });
 
-// Error handling middleware
-app.use((err, req, res, next) => {
-  console.error('Unhandled error:', err.stack);
-  res.status(500).json({ error: 'Something went wrong!' });
-});
-
-// 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({ error: 'Endpoint not found' });
+// Root endpoint
+app.get('/', (req, res) => {
+  res.json({ 
+    message: 'Vibe Commerce Backend is running!',
+    endpoints: {
+      products: '/api/products',
+      cart: '/api/cart',
+      checkout: '/api/checkout',
+      health: '/api/health'
+    },
+    documentation: 'Visit /api/health for API status'
+  });
 });
 
 // Start server
-app.listen(PORT, () => {
-  console.log(` Vibe Commerce Backend running on port ${PORT}`);
-  console.log(` API Health: http://localhost:${PORT}/api/health`);
-  console.log(` Products API: http://localhost:${PORT}/api/products`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`🚀 Vibe Commerce Backend running on port ${PORT}`);
+  console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`📊 API Health: http://localhost:${PORT}/api/health`);
 });
